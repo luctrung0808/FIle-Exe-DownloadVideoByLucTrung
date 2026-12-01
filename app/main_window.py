@@ -26,85 +26,142 @@ from PySide6.QtWidgets import (
 
 from app.config import open_file, open_folder, open_folder_select_file, resource_path
 from app.constants import APP_AUTHOR, APP_NAME, AUTHOR_URL
+from app.url_detector import detect_video_url
+
+
+def _platform_badge_style(platform: str) -> str:
+    lower = platform.lower()
+    if "photo" in lower or "ảnh" in lower:
+        return (
+            "background-color: #2D1B2E; border: 1px solid #EC4899; "
+            "color: #F9A8D4; font-size: 11px; font-weight: 700; "
+            "padding: 3px 8px; border-radius: 6px;"
+        )
+    if "facebook" in lower:
+        return (
+            "background-color: #1A2744; border: 1px solid #3B82F6; "
+            "color: #93C5FD; font-size: 11px; font-weight: 700; "
+            "padding: 3px 8px; border-radius: 6px;"
+        )
+    if "tiktok" in lower:
+        return (
+            "background-color: #2B191D; border: 1px solid #E53935; "
+            "color: #FCA5A5; font-size: 11px; font-weight: 700; "
+            "padding: 3px 8px; border-radius: 6px;"
+        )
+    return (
+        "background-color: #E53935; color: #FFFFFF; "
+        "font-size: 11px; font-weight: 700; "
+        "padding: 3px 8px; border-radius: 6px;"
+    )
 
 
 class _HistoryRowWidget(QWidget):
-    """Custom list row displaying downloaded item info and quick actions."""
+    """Custom list row displaying downloaded item platform, count/format, and quick actions."""
 
-    def __init__(self, file_path: str, title: str, mode: str, parent=None) -> None:
+    def __init__(
+        self,
+        file_path: str,
+        title: str,
+        mode: str,
+        platform: str = "YouTube",
+        item_count: int = 0,
+        parent=None,
+    ) -> None:
         super().__init__(parent)
         self.file_path = file_path
+        self.is_album = item_count > 0 or os.path.isdir(file_path)
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(10, 8, 10, 8)
         layout.setSpacing(10)
 
-        badge = QLabel(mode.upper())
-        badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        badge.setFixedWidth(44)
-        if mode.lower() == "mp3":
-            badge.setStyleSheet(
-                "background-color: #2B191D; border: 1px solid #E53935; "
-                "color: #FCA5A5; font-size: 11px; font-weight: 700; "
-                "padding: 3px 6px; border-radius: 6px;"
-            )
-        else:
-            badge.setStyleSheet(
-                "background-color: #E53935; color: #FFFFFF; "
-                "font-size: 11px; font-weight: 700; "
-                "padding: 3px 6px; border-radius: 6px;"
-            )
+        platform_badge = QLabel(platform or "Video")
+        platform_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        platform_badge.setStyleSheet(_platform_badge_style(platform))
+
+        detail_text = f"{item_count} ảnh" if item_count > 0 else mode.upper()
+        detail_badge = QLabel(detail_text)
+        detail_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        detail_badge.setStyleSheet(
+            "background-color: #262630; border: 1px solid #343442; "
+            "color: #D1D5DB; font-size: 11px; font-weight: 600; "
+            "padding: 3px 8px; border-radius: 6px;"
+        )
 
         text_col = QVBoxLayout()
         text_col.setContentsMargins(0, 0, 0, 0)
         text_col.setSpacing(2)
 
-        title_lbl = QLabel(title or Path(file_path).stem)
+        title_lbl = QLabel(title or Path(file_path).name)
         title_lbl.setStyleSheet("font-size: 13px; font-weight: 600; color: #F4F4F6;")
         title_lbl.setToolTip(file_path)
 
-        path_lbl = QLabel(os.path.basename(file_path))
+        sub_text = (
+            f"Thư mục album: {os.path.basename(file_path)}"
+            if self.is_album
+            else os.path.basename(file_path)
+        )
+        path_lbl = QLabel(sub_text)
         path_lbl.setStyleSheet("font-size: 11px; color: #9CA3AF;")
         path_lbl.setToolTip(file_path)
 
         text_col.addWidget(title_lbl)
         text_col.addWidget(path_lbl)
 
-        open_btn = QPushButton("Mở")
-        open_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        open_btn.setFixedHeight(28)
-        open_btn.clicked.connect(lambda: open_file(self.file_path))
-
-        folder_btn = QPushButton("Thư mục")
-        folder_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        folder_btn.setFixedHeight(28)
-        folder_btn.clicked.connect(lambda: open_folder_select_file(self.file_path))
-
-        layout.addWidget(badge)
+        layout.addWidget(platform_badge)
+        layout.addWidget(detail_badge)
         layout.addLayout(text_col, 1)
-        layout.addWidget(open_btn)
-        layout.addWidget(folder_btn)
+
+        if self.is_album:
+            open_album_btn = QPushButton("Mở album")
+            open_album_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            open_album_btn.setFixedHeight(28)
+            open_album_btn.clicked.connect(lambda: open_folder(self.file_path))
+            layout.addWidget(open_album_btn)
+        else:
+            open_btn = QPushButton("Mở")
+            open_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            open_btn.setFixedHeight(28)
+            open_btn.clicked.connect(lambda: open_file(self.file_path))
+
+            folder_btn = QPushButton("Thư mục")
+            folder_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            folder_btn.setFixedHeight(28)
+            folder_btn.clicked.connect(lambda: open_folder_select_file(self.file_path))
+
+            layout.addWidget(open_btn)
+            layout.addWidget(folder_btn)
 
 
 class MainWindow(QMainWindow):
-    """Primary desktop window with manual input, progress, folder picker, and session history."""
+    """Primary desktop window with manual input, progress, settings, and session history."""
 
-    download_requested = Signal(str, str)  # url, mode ('mp4' | 'mp3')
+    download_requested = Signal(str, str)  # url, mode
     cancel_requested = Signal()
     folder_changed = Signal(str)
+    cookies_changed = Signal(str)
     auto_clipboard_toggled = Signal(bool)
     minimized_to_tray = Signal()
 
-    def __init__(self, download_dir: str, auto_clipboard: bool, parent=None) -> None:
+    def __init__(
+        self,
+        download_dir: str,
+        auto_clipboard: bool,
+        cookies_file: str = "",
+        parent=None,
+    ) -> None:
         super().__init__(parent)
         self._force_quit = False
         self._auto_clipboard = auto_clipboard
         self._download_dir = download_dir
+        self._cookies_file = cookies_file
         self._is_downloading = False
+        self._input_is_photo = False
 
         self.setWindowTitle(APP_NAME)
-        self.resize(680, 620)
-        self.setMinimumSize(600, 540)
+        self.resize(700, 660)
+        self.setMinimumSize(620, 580)
 
         icon_path = resource_path("assets/app_icon.png")
         if os.path.isfile(icon_path):
@@ -112,6 +169,7 @@ class MainWindow(QMainWindow):
 
         self._build_ui()
         self.set_download_dir(download_dir)
+        self.set_cookies_file(cookies_file)
         self.set_auto_clipboard(auto_clipboard)
 
     def _build_ui(self) -> None:
@@ -121,7 +179,7 @@ class MainWindow(QMainWindow):
 
         root = QVBoxLayout(central)
         root.setContentsMargins(20, 18, 20, 14)
-        root.setSpacing(14)
+        root.setSpacing(12)
 
         # 1. Header
         header_row = QHBoxLayout()
@@ -146,7 +204,9 @@ class MainWindow(QMainWindow):
 
         title_lbl = QLabel(APP_NAME)
         title_lbl.setObjectName("TitleLabel")
-        subtitle_lbl = QLabel("Tải video YouTube & TikTok chất lượng cao")
+        subtitle_lbl = QLabel(
+            "Tải YouTube, TikTok (Video/Ảnh) & Facebook Video/Reels chất lượng cao"
+        )
         subtitle_lbl.setObjectName("SubtitleLabel")
 
         title_col.addWidget(title_lbl)
@@ -167,7 +227,9 @@ class MainWindow(QMainWindow):
         url_card_layout.setContentsMargins(16, 14, 16, 14)
         url_card_layout.setSpacing(10)
 
-        url_section_lbl = QLabel("Liên kết video (YouTube / TikTok)")
+        url_section_lbl = QLabel(
+            "Liên kết (YouTube / TikTok Video & Ảnh / Facebook)"
+        )
         url_section_lbl.setObjectName("SectionLabel")
         url_card_layout.addWidget(url_section_lbl)
 
@@ -176,9 +238,14 @@ class MainWindow(QMainWindow):
 
         self._url_input = QLineEdit()
         self._url_input.setPlaceholderText(
-            "Dán link YouTube hoặc TikTok vào đây (ví dụ: https://youtu.be/...)"
+            "Dán link YouTube, TikTok (video/photo) hoặc Facebook Reels/Watch..."
         )
-        self._url_input.returnPressed.connect(lambda: self._emit_download("mp4"))
+        self._url_input.textChanged.connect(self._on_url_text_changed)
+        self._url_input.returnPressed.connect(
+            lambda: self._emit_download(
+                "photo_audio" if self._input_is_photo else "mp4"
+            )
+        )
 
         self._paste_btn = QPushButton("Dán link")
         self._paste_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -197,20 +264,28 @@ class MainWindow(QMainWindow):
         action_row = QHBoxLayout()
         action_row.setSpacing(10)
 
-        self._mp4_btn = QPushButton("Tải Video MP4")
-        self._mp4_btn.setObjectName("PrimaryButton")
-        self._mp4_btn.setMinimumHeight(40)
-        self._mp4_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._mp4_btn.clicked.connect(lambda: self._emit_download("mp4"))
+        self._primary_btn = QPushButton("Tải Video MP4")
+        self._primary_btn.setObjectName("PrimaryButton")
+        self._primary_btn.setMinimumHeight(40)
+        self._primary_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._primary_btn.clicked.connect(
+            lambda: self._emit_download(
+                "photo_audio" if self._input_is_photo else "mp4"
+            )
+        )
 
-        self._mp3_btn = QPushButton("Tải Nhạc MP3")
-        self._mp3_btn.setObjectName("SecondaryRedButton")
-        self._mp3_btn.setMinimumHeight(40)
-        self._mp3_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._mp3_btn.clicked.connect(lambda: self._emit_download("mp3"))
+        self._secondary_btn = QPushButton("Tải Nhạc MP3")
+        self._secondary_btn.setObjectName("SecondaryRedButton")
+        self._secondary_btn.setMinimumHeight(40)
+        self._secondary_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._secondary_btn.clicked.connect(
+            lambda: self._emit_download(
+                "photo_only" if self._input_is_photo else "mp3"
+            )
+        )
 
-        action_row.addWidget(self._mp4_btn, 1)
-        action_row.addWidget(self._mp3_btn, 1)
+        action_row.addWidget(self._primary_btn, 1)
+        action_row.addWidget(self._secondary_btn, 1)
         url_card_layout.addLayout(action_row)
 
         # Progress bar + status + cancel
@@ -237,14 +312,14 @@ class MainWindow(QMainWindow):
 
         root.addWidget(url_card)
 
-        # 3. Folder Card
+        # 3. Folder & Optional Cookies Card
         folder_card = QFrame()
         folder_card.setObjectName("Card")
         folder_layout = QVBoxLayout(folder_card)
         folder_layout.setContentsMargins(16, 12, 16, 14)
         folder_layout.setSpacing(8)
 
-        folder_lbl = QLabel("Thư mục lưu file")
+        folder_lbl = QLabel("Thư mục lưu file & Cài đặt tùy chọn")
         folder_lbl.setObjectName("SectionLabel")
         folder_layout.addWidget(folder_lbl)
 
@@ -267,6 +342,28 @@ class MainWindow(QMainWindow):
         folder_row.addWidget(self._open_folder_btn)
         folder_layout.addLayout(folder_row)
 
+        cookies_row = QHBoxLayout()
+        cookies_row.setSpacing(8)
+
+        self._cookies_input = QLineEdit()
+        self._cookies_input.setReadOnly(True)
+        self._cookies_input.setPlaceholderText(
+            "Tùy chọn: chọn tệp cookies.txt để tải video nhóm kín Facebook"
+        )
+
+        self._pick_cookies_btn = QPushButton("Chọn cookies.txt")
+        self._pick_cookies_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._pick_cookies_btn.clicked.connect(self._choose_cookies_file)
+
+        self._clear_cookies_btn = QPushButton("Bỏ chọn")
+        self._clear_cookies_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._clear_cookies_btn.clicked.connect(self._clear_cookies_file)
+
+        cookies_row.addWidget(self._cookies_input, 1)
+        cookies_row.addWidget(self._pick_cookies_btn)
+        cookies_row.addWidget(self._clear_cookies_btn)
+        folder_layout.addLayout(cookies_row)
+
         root.addWidget(folder_card)
 
         # 4. Session History Card
@@ -279,7 +376,7 @@ class MainWindow(QMainWindow):
         history_header = QHBoxLayout()
         history_lbl = QLabel("Lịch sử tải trong phiên")
         history_lbl.setObjectName("SectionLabel")
-        self._history_count = QLabel("0 tệp")
+        self._history_count = QLabel("0 mục")
         self._history_count.setObjectName("CountBadge")
 
         history_header.addWidget(history_lbl)
@@ -290,6 +387,7 @@ class MainWindow(QMainWindow):
         self._history_list = QListWidget()
         self._history_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self._history_list.customContextMenuRequested.connect(self._show_history_menu)
+        self._history_list.itemClicked.connect(self._on_history_item_clicked)
         self._history_list.itemDoubleClicked.connect(self._on_history_item_activated)
         history_layout.addWidget(self._history_list, 1)
 
@@ -316,6 +414,17 @@ class MainWindow(QMainWindow):
 
         root.addLayout(footer_row)
 
+    def _on_url_text_changed(self, text: str) -> None:
+        detected = detect_video_url(text)
+        is_photo = bool(detected and detected.is_photo)
+        self._input_is_photo = is_photo
+        if is_photo:
+            self._primary_btn.setText("Tải Bộ Ảnh + Nhạc")
+            self._secondary_btn.setText("Chỉ Tải Bộ Ảnh")
+        else:
+            self._primary_btn.setText("Tải Video MP4")
+            self._secondary_btn.setText("Tải Nhạc MP3")
+
     def _on_toggle_clipboard_clicked(self) -> None:
         self.set_auto_clipboard(not self._auto_clipboard)
         self.auto_clipboard_toggled.emit(self._auto_clipboard)
@@ -340,26 +449,61 @@ class MainWindow(QMainWindow):
             self.set_download_dir(selected)
             self.folder_changed.emit(selected)
 
+    def _choose_cookies_file(self) -> None:
+        start_dir = (
+            os.path.dirname(self._cookies_file)
+            if self._cookies_file
+            else self._download_dir
+        )
+        selected, _ = QFileDialog.getOpenFileName(
+            self,
+            "Chọn tệp cookies.txt (Netscape format)",
+            start_dir,
+            "Cookies file (*.txt);;All files (*.*)",
+        )
+        if selected:
+            self.set_cookies_file(selected)
+            self.cookies_changed.emit(selected)
+
+    def _clear_cookies_file(self) -> None:
+        self.set_cookies_file("")
+        self.cookies_changed.emit("")
+
+    def _on_history_item_clicked(self, item: QListWidgetItem) -> None:
+        payload = item.data(Qt.ItemDataRole.UserRole) or {}
+        target_path = str(payload.get("path", ""))
+        is_album = bool(payload.get("is_album", False))
+        if target_path and is_album:
+            open_folder(target_path)
+
     def _on_history_item_activated(self, item: QListWidgetItem) -> None:
-        file_path = item.data(Qt.ItemDataRole.UserRole)
-        if file_path:
-            open_file(str(file_path))
+        payload = item.data(Qt.ItemDataRole.UserRole) or {}
+        target_path = str(payload.get("path", ""))
+        if target_path:
+            open_file(target_path)
 
     def _show_history_menu(self, pos) -> None:
         item = self._history_list.itemAt(pos)
         if item is None:
             return
-        file_path = str(item.data(Qt.ItemDataRole.UserRole) or "")
-        if not file_path:
+        payload = item.data(Qt.ItemDataRole.UserRole) or {}
+        target_path = str(payload.get("path", ""))
+        is_album = bool(payload.get("is_album", False))
+        if not target_path:
             return
 
         menu = QMenu(self)
-        open_act = QAction("Mở file ngay", menu)
-        open_act.triggered.connect(lambda: open_file(file_path))
-        folder_act = QAction("Mở thư mục chứa file", menu)
-        folder_act.triggered.connect(lambda: open_folder_select_file(file_path))
-        menu.addAction(open_act)
-        menu.addAction(folder_act)
+        if is_album:
+            open_album_act = QAction("Mở thư mục album ảnh", menu)
+            open_album_act.triggered.connect(lambda: open_folder(target_path))
+            menu.addAction(open_album_act)
+        else:
+            open_act = QAction("Mở file ngay", menu)
+            open_act.triggered.connect(lambda: open_file(target_path))
+            folder_act = QAction("Mở thư mục chứa file", menu)
+            folder_act.triggered.connect(lambda: open_folder_select_file(target_path))
+            menu.addAction(open_act)
+            menu.addAction(folder_act)
         menu.exec(self._history_list.viewport().mapToGlobal(pos))
 
     def set_url_text(self, url: str) -> None:
@@ -368,6 +512,11 @@ class MainWindow(QMainWindow):
     def set_download_dir(self, path: str) -> None:
         self._download_dir = path
         self._folder_input.setText(path)
+
+    def set_cookies_file(self, path: str) -> None:
+        self._cookies_file = path
+        self._cookies_input.setText(path)
+        self._clear_cookies_btn.setEnabled(bool(path))
 
     def set_auto_clipboard(self, enabled: bool) -> None:
         self._auto_clipboard = enabled
@@ -382,8 +531,8 @@ class MainWindow(QMainWindow):
 
     def set_downloading_state(self, active: bool, status_text: str = "") -> None:
         self._is_downloading = active
-        self._mp4_btn.setEnabled(not active)
-        self._mp3_btn.setEnabled(not active)
+        self._primary_btn.setEnabled(not active)
+        self._secondary_btn.setEnabled(not active)
         self._cancel_btn.setVisible(active)
         if active:
             self._progress_bar.setValue(0)
@@ -401,14 +550,36 @@ class MainWindow(QMainWindow):
         self._status_label.setStyleSheet(f"font-size: 12px; color: {color};")
         self._status_label.setText(message)
 
-    def add_history_entry(self, file_path: str, title: str, mode: str) -> None:
+    def add_history_entry(
+        self,
+        file_path: str,
+        title: str,
+        mode: str,
+        platform: str = "YouTube",
+        item_count: int = 0,
+    ) -> None:
+        is_album = item_count > 0 or os.path.isdir(file_path)
         item = QListWidgetItem()
-        item.setData(Qt.ItemDataRole.UserRole, file_path)
-        row_widget = _HistoryRowWidget(file_path=file_path, title=title, mode=mode)
+        item.setData(
+            Qt.ItemDataRole.UserRole,
+            {
+                "path": file_path,
+                "platform": platform,
+                "item_count": item_count,
+                "is_album": is_album,
+            },
+        )
+        row_widget = _HistoryRowWidget(
+            file_path=file_path,
+            title=title,
+            mode=mode,
+            platform=platform,
+            item_count=item_count,
+        )
         item.setSizeHint(row_widget.sizeHint())
         self._history_list.insertItem(0, item)
         self._history_list.setItemWidget(item, row_widget)
-        self._history_count.setText(f"{self._history_list.count()} tệp")
+        self._history_count.setText(f"{self._history_list.count()} mục")
 
     def allow_close(self) -> None:
         self._force_quit = True

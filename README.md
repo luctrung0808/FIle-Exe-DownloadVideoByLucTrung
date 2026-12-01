@@ -1,6 +1,6 @@
 # Download video by LucTrung
 
-Ứng dụng desktop Windows chạy ngầm siêu nhẹ viết bằng **Python + PySide6**, tự động bắt link **YouTube** và **TikTok** từ Clipboard, tải **MP4 (H.264/AAC)** hoặc trích xuất **MP3 (320kbps)** chất lượng cao hoàn toàn không hiện cửa sổ CMD và sẵn sàng đóng gói thành file `.exe` độc lập.
+Ứng dụng desktop Windows chạy ngầm siêu nhẹ viết bằng **Python + PySide6**, tự động bắt link **YouTube**, **TikTok (Video & Ảnh Slideshow)** và **Facebook (Video & Reels)** từ Clipboard, tải **MP4**, **MP3 (320kbps)** hoặc **trọn bộ ảnh không watermark** hoàn toàn không hiện cửa sổ CMD và sẵn sàng đóng gói thành file `.exe` độc lập.
 
 Tác giả: **[luctrung0808](https://github.com/luctrung0808)**
 
@@ -16,15 +16,19 @@ Tác giả: **[luctrung0808](https://github.com/luctrung0808)**
   - Khởi động cùng Windows (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`)
   - Thoát hoàn toàn
 - **Chống mở trùng ứng dụng (Single Instance):** Sử dụng `QLocalServer` / `QLocalSocket` — mở lại app khi đang chạy ngầm sẽ tự bật cửa sổ chính lên thay vì chạy 2 tiến trình.
-- **Tự động bắt link Clipboard & Bảng nổi (Floating Popup):**
+- **Tự động bắt link Clipboard & Bảng nổi thông minh (Floating Popup):**
   - Lắng nghe sự kiện `QClipboard.dataChanged` (không dùng polling gây tốn CPU).
-  - Nhận diện link YouTube (`youtube.com/watch`, `youtu.be/`, `youtube.com/shorts/`) và TikTok (`tiktok.com/`, `vt.tiktok.com/`, `vm.tiktok.com/`).
-  - Bật bảng nổi không viền ở góc dưới bên phải màn hình, tự lấy tên video trên luồng nền, chọn nhanh **Tải MP4** / **Tải MP3**, hiển thị tiến trình trực tiếp, tự ẩn sau 10 giây nếu không tương tác (dừng đếm ngược khi di chuột vào hoặc đang tải).
-  - Tải xong có nút **Mở thư mục** bôi đen đúng file vừa tải (`explorer /select`).
-- **Tải nhanh không hiện CMD & Tích hợp FFmpeg:**
-  - Gọi trực tiếp `yt_dlp` trong `QThread`, ẩn hoàn toàn cửa sổ console của tiến trình con trên Windows.
-  - MP4 ưu tiên chuẩn `avc1 + m4a` tương thích mượt với mọi trình phát Windows và điện thoại; TikTok tự động tải bản không watermark.
-  - Tự động dùng binary FFmpeg từ `imageio-ffmpeg` (hoặc `bin/ffmpeg.exe` đóng gói kèm).
+  - Nhận diện chính xác 4 nhóm nguồn:
+    - **YouTube:** `youtube.com/watch`, `youtu.be/`, `youtube.com/shorts/`
+    - **TikTok Video & TikTok Ảnh (Photo Mode):** `tiktok.com/@.../video/...`, `tiktok.com/@.../photo/...` và giải mã link rút gọn `vt.tiktok.com/...`, `vm.tiktok.com/...`
+    - **Facebook Video & Reels:** `facebook.com/.../videos/...`, `facebook.com/reel/...`, `facebook.com/watch/...`, `facebook.com/share/v/...`, `facebook.com/share/r/...`, `fb.watch/...`
+  - Tự chuyển đổi nút bấm theo loại nội dung: **Tải Video (MP4)** / **Tải Nhạc (MP3)** cho video, hoặc **Tải Bộ Ảnh + Nhạc** / **Chỉ Tải Bộ Ảnh** / **Chỉ Tải Nhạc MP3** cho TikTok Photo Mode.
+  - Tự ẩn sau 10 giây nếu không tương tác (dừng đếm ngược khi di chuột vào hoặc đang tải), tải xong có nút **Mở thư mục** bôi đen file vừa tải hoặc mở thẳng thư mục album ảnh.
+- **Tải TikTok Photo Mode (Slideshow) không watermark:**
+  - Bóc tách ảnh gốc chất lượng cao từ bài đăng ảnh TikTok, tạo thư mục con riêng theo tiêu đề bài đăng và tải song song đánh số `01.jpg`, `02.jpg`, `03.jpg`... kèm tùy chọn lưu `audio.mp3`.
+- **Hỗ trợ Facebook Reels/Watch & tệp `cookies.txt` tùy chọn:**
+  - Tự động ghép luồng MP4 chất lượng cao bằng `FFmpeg` từ `imageio-ffmpeg`.
+  - Hỗ trợ nạp tệp `cookies.txt` (Netscape format) ngay trên giao diện chính để tải video trong nhóm kín Facebook khi cần (không đọc cookie trực tiếp từ trình duyệt).
 - **Thư mục lưu thông minh:**
   - Nếu máy có ổ `D:\`, mặc định lưu vào `D:\Download`.
   - Nếu chỉ có ổ `C:\`, tự động lưu vào `C:\Users\<User>\Downloads\Download video by LucTrung`.
@@ -38,16 +42,17 @@ Tác giả: **[luctrung0808](https://github.com/luctrung0808)**
 DownloadVideoByLucTrung/
 ├── app/
 │   ├── __init__.py
-│   ├── config.py           # Cấu hình %APPDATA%, thư mục lưu mặc định, Startup Registry
-│   ├── constants.py        # Hằng số ứng dụng
+│   ├── config.py           # Cấu hình %APPDATA%, cookies.txt, thư mục mặc định, Startup Registry
+│   ├── constants.py        # Hằng số ứng dụng & định dạng ưu tiên
 │   ├── controller.py       # Điều phối Clipboard, Popup, Tray, Main Window & Workers
-│   ├── downloader.py       # QThread lấy thông tin & tải MP4/MP3 bằng yt-dlp
+│   ├── downloader.py       # QThread giải mã link, lấy thông tin & tải media
 │   ├── ffmpeg_helper.py    # Tìm FFmpeg & ẩn cửa sổ CMD cho subprocess Windows
-│   ├── floating_popup.py   # Bảng nổi góc dưới phải màn hình
+│   ├── floating_popup.py   # Bảng nổi thông minh góc dưới phải màn hình
 │   ├── main_window.py      # Cửa sổ chính + lịch sử tải trong phiên
 │   ├── styles.py           # Giao diện Dark Mode Qt6
+│   ├── tiktok_photo.py     # Bộ bóc tách & tải song song album ảnh TikTok Photo Mode
 │   ├── tray_manager.py     # Khay hệ thống (System Tray)
-│   └── url_detector.py     # Regex nhận diện link YouTube & TikTok
+│   └── url_detector.py     # Regex nhận diện YouTube, TikTok (Video/Ảnh) & Facebook + giải mã link rút gọn
 ├── assets/
 │   ├── app_icon.png
 │   └── app_icon.ico

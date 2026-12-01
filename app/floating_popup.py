@@ -22,15 +22,16 @@ from app.constants import POPUP_AUTO_HIDE_MS
 class FloatingPopup(QWidget):
     """Compact frameless popup anchored above the Windows taskbar."""
 
-    download_requested = Signal(str, str)  # url, mode ('mp4' | 'mp3')
+    download_requested = Signal(str, str)  # url, mode ('mp4'|'mp3'|'photo_audio'|'photo_only')
     cancel_requested = Signal()
-    open_folder_requested = Signal(str)  # file_path
+    open_folder_requested = Signal(str)  # file_path or folder_path
     dismissed = Signal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._current_url: str = ""
         self._current_platform: str = "YouTube"
+        self._is_photo: bool = False
         self._completed_file: str = ""
         self._is_downloading: bool = False
         self._is_hovered: bool = False
@@ -42,7 +43,7 @@ class FloatingPopup(QWidget):
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
-        self.setFixedWidth(392)
+        self.setFixedWidth(416)
 
         self._auto_hide_timer = QTimer(self)
         self._auto_hide_timer.setSingleShot(True)
@@ -96,7 +97,7 @@ class FloatingPopup(QWidget):
         header_row.addWidget(self._close_btn)
         card_layout.addLayout(header_row)
 
-        # Video title
+        # Content title
         self._title_label = QLabel("Đang đọc thông tin...")
         self._title_label.setWordWrap(True)
         self._title_label.setMaximumHeight(44)
@@ -110,22 +111,39 @@ class FloatingPopup(QWidget):
 
         # Page 0: Ready actions
         ready_page = QWidget()
-        ready_layout = QHBoxLayout(ready_page)
+        ready_outer = QVBoxLayout(ready_page)
+        ready_outer.setContentsMargins(0, 0, 0, 0)
+        ready_outer.setSpacing(6)
+
+        ready_layout = QHBoxLayout()
         ready_layout.setContentsMargins(0, 0, 0, 0)
         ready_layout.setSpacing(8)
 
-        self._mp4_btn = QPushButton("Tải MP4")
-        self._mp4_btn.setObjectName("PrimaryButton")
-        self._mp4_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._mp4_btn.clicked.connect(lambda: self._emit_download("mp4"))
+        self._primary_btn = QPushButton("Tải Video (MP4)")
+        self._primary_btn.setObjectName("PrimaryButton")
+        self._primary_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._primary_btn.clicked.connect(self._on_primary_clicked)
 
-        self._mp3_btn = QPushButton("Tải MP3")
-        self._mp3_btn.setObjectName("SecondaryRedButton")
-        self._mp3_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._mp3_btn.clicked.connect(lambda: self._emit_download("mp3"))
+        self._secondary_btn = QPushButton("Tải Nhạc (MP3)")
+        self._secondary_btn.setObjectName("SecondaryRedButton")
+        self._secondary_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._secondary_btn.clicked.connect(self._on_secondary_clicked)
 
-        ready_layout.addWidget(self._mp4_btn, 1)
-        ready_layout.addWidget(self._mp3_btn, 1)
+        ready_layout.addWidget(self._primary_btn, 1)
+        ready_layout.addWidget(self._secondary_btn, 1)
+        ready_outer.addLayout(ready_layout)
+
+        self._photo_mp3_btn = QPushButton("Chỉ Tải Nhạc MP3")
+        self._photo_mp3_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._photo_mp3_btn.setStyleSheet(
+            "QPushButton { background-color: #202028; border: 1px solid #30303C; "
+            "border-radius: 8px; color: #D1D5DB; font-size: 12px; padding: 5px 10px; }"
+            "QPushButton:hover { background-color: #2B2B36; color: #FFFFFF; }"
+        )
+        self._photo_mp3_btn.clicked.connect(lambda: self._emit_download("mp3"))
+        self._photo_mp3_btn.setVisible(False)
+        ready_outer.addWidget(self._photo_mp3_btn)
+
         self._body_stack.addWidget(ready_page)
 
         # Page 1: Downloading progress
@@ -187,33 +205,60 @@ class FloatingPopup(QWidget):
 
         retry_row = QHBoxLayout()
         retry_row.setSpacing(8)
-        self._retry_mp4_btn = QPushButton("Thử MP4")
-        self._retry_mp4_btn.setObjectName("PrimaryButton")
-        self._retry_mp4_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._retry_mp4_btn.clicked.connect(lambda: self._emit_download("mp4"))
+        self._retry_primary_btn = QPushButton("Thử MP4")
+        self._retry_primary_btn.setObjectName("PrimaryButton")
+        self._retry_primary_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._retry_primary_btn.clicked.connect(self._on_primary_clicked)
 
-        self._retry_mp3_btn = QPushButton("Thử MP3")
-        self._retry_mp3_btn.setObjectName("SecondaryRedButton")
-        self._retry_mp3_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._retry_mp3_btn.clicked.connect(lambda: self._emit_download("mp3"))
+        self._retry_secondary_btn = QPushButton("Thử MP3")
+        self._retry_secondary_btn.setObjectName("SecondaryRedButton")
+        self._retry_secondary_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._retry_secondary_btn.clicked.connect(self._on_secondary_clicked)
 
-        retry_row.addWidget(self._retry_mp4_btn, 1)
-        retry_row.addWidget(self._retry_mp3_btn, 1)
+        retry_row.addWidget(self._retry_primary_btn, 1)
+        retry_row.addWidget(self._retry_secondary_btn, 1)
         error_layout.addLayout(retry_row)
         self._body_stack.addWidget(error_page)
 
         card_layout.addWidget(self._body_stack)
         outer.addWidget(self._card)
 
+    def _on_primary_clicked(self) -> None:
+        self._emit_download("photo_audio" if self._is_photo else "mp4")
+
+    def _on_secondary_clicked(self) -> None:
+        self._emit_download("photo_only" if self._is_photo else "mp3")
+
     def _emit_download(self, mode: str) -> None:
         if self._current_url:
             self.download_requested.emit(self._current_url, mode)
 
+    def _apply_action_mode(self, is_photo: bool) -> None:
+        self._is_photo = is_photo
+        if is_photo:
+            self._primary_btn.setText("Tải Bộ Ảnh + Nhạc")
+            self._secondary_btn.setText("Chỉ Tải Bộ Ảnh")
+            self._photo_mp3_btn.setVisible(True)
+            self._retry_primary_btn.setText("Thử Ảnh + Nhạc")
+            self._retry_secondary_btn.setText("Thử Chỉ Ảnh")
+        else:
+            self._primary_btn.setText("Tải Video (MP4)")
+            self._secondary_btn.setText("Tải Nhạc (MP3)")
+            self._photo_mp3_btn.setVisible(False)
+            self._retry_primary_btn.setText("Thử MP4")
+            self._retry_secondary_btn.setText("Thử MP3")
+
     def _apply_platform_badge(self, platform: str) -> None:
         self._platform_badge.setText(platform)
-        badge_name = (
-            "PlatformBadgeTikTok" if platform == "TikTok" else "PlatformBadgeYouTube"
-        )
+        lower = platform.lower()
+        if "ảnh" in lower or "photo" in lower:
+            badge_name = "PlatformBadgeTikTokPhoto"
+        elif "tiktok" in lower:
+            badge_name = "PlatformBadgeTikTok"
+        elif "facebook" in lower:
+            badge_name = "PlatformBadgeFacebook"
+        else:
+            badge_name = "PlatformBadgeYouTube"
         self._platform_badge.setObjectName(badge_name)
         self._platform_badge.style().unpolish(self._platform_badge)
         self._platform_badge.style().polish(self._platform_badge)
@@ -233,19 +278,20 @@ class FloatingPopup(QWidget):
         if not self._is_downloading and not self._is_hovered and self.isVisible():
             self._auto_hide_timer.start()
 
-    def show_link(self, url: str, platform: str) -> None:
-        """Display the popup for a newly detected YouTube or TikTok URL."""
+    def show_link(self, url: str, platform: str, is_photo: bool = False) -> None:
+        """Display the popup for a newly detected YouTube, TikTok, or Facebook URL."""
         self._current_url = url
         self._current_platform = platform
         self._completed_file = ""
         self._is_downloading = False
 
         self._apply_platform_badge(platform)
+        self._apply_action_mode(is_photo)
         self._header_hint.setText("Phát hiện liên kết mới")
         self._title_label.setText("Đang đọc thông tin...")
         self._body_stack.setCurrentIndex(0)
-        self._mp4_btn.setEnabled(True)
-        self._mp3_btn.setEnabled(True)
+        self._primary_btn.setEnabled(True)
+        self._secondary_btn.setEnabled(True)
 
         self._fade_anim.stop()
         self._hiding_after_fade = False
@@ -260,6 +306,18 @@ class FloatingPopup(QWidget):
         self._fade_anim.start()
         self._restart_auto_hide_if_eligible()
 
+    def update_link(
+        self, old_url: str, new_url: str, platform: str, is_photo: bool
+    ) -> None:
+        """Update popup URL, badge, and buttons after resolving a TikTok short link."""
+        if old_url != self._current_url:
+            return
+        self._current_url = new_url
+        self._current_platform = platform
+        self._apply_platform_badge(platform)
+        self._apply_action_mode(is_photo)
+        self._position_bottom_right()
+
     def set_title(self, url: str, title: str) -> None:
         """Update title if the popup is still showing the matching URL."""
         if url == self._current_url:
@@ -270,7 +328,13 @@ class FloatingPopup(QWidget):
         """Switch popup into active download progress state."""
         self._is_downloading = True
         self._auto_hide_timer.stop()
-        self._header_hint.setText(f"Đang tải {mode.upper()}...")
+        hint_map = {
+            "photo_audio": "Đang tải Bộ Ảnh + Nhạc...",
+            "photo_only": "Đang tải Bộ Ảnh...",
+            "mp3": "Đang tải MP3...",
+            "mp4": "Đang tải MP4...",
+        }
+        self._header_hint.setText(hint_map.get(mode, f"Đang tải {mode.upper()}..."))
         self._progress_bar.setValue(0)
         self._progress_status.setText("Đang kết nối...")
         self._body_stack.setCurrentIndex(1)
@@ -287,11 +351,14 @@ class FloatingPopup(QWidget):
         text = f"{status_text} ({speed_text})" if speed_text else status_text
         self._progress_status.setText(text)
 
-    def set_completed(self, file_path: str, title: str) -> None:
+    def set_completed(self, file_path: str, title: str, item_count: int = 0) -> None:
         """Switch popup to completed state with 'Mở thư mục' button."""
         self._is_downloading = False
         self._completed_file = file_path
         self._header_hint.setText("Đã lưu vào máy")
+        self._done_label.setText(
+            f"Đã tải xong {item_count} ảnh!" if item_count > 0 else "Tải hoàn tất!"
+        )
         if title:
             self._title_label.setText(title)
         self._body_stack.setCurrentIndex(2)
@@ -349,3 +416,7 @@ class FloatingPopup(QWidget):
     @property
     def current_url(self) -> str:
         return self._current_url
+
+    @property
+    def is_photo_mode(self) -> bool:
+        return self._is_photo

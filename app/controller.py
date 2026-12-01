@@ -10,12 +10,13 @@ from app.constants import APP_NAME
 from app.downloader import DownloadWorker, VideoInfoWorker
 from app.floating_popup import FloatingPopup
 from app.main_window import MainWindow
+from app.tiktok_photo import extract_tiktok_author_from_url
 from app.tray_manager import TrayManager
-from app.url_detector import detect_video_url
+from app.url_detector import DetectedLink, detect_video_url
 
 
 class AppController(QObject):
-    """Wire together MainWindow, FloatingPopup, TrayManager, and yt-dlp workers."""
+    """Wire together MainWindow, FloatingPopup, TrayManager, and media workers."""
 
     def __init__(self, app: QApplication, parent=None) -> None:
         super().__init__(parent)
@@ -25,6 +26,7 @@ class AppController(QObject):
         self.main_window = MainWindow(
             download_dir=self.config.download_dir,
             auto_clipboard=self.config.auto_clipboard,
+            cookies_file=self.config.cookies_file,
         )
         self.popup = FloatingPopup()
         self.tray = TrayManager(
@@ -55,6 +57,7 @@ class AppController(QObject):
         )
         self.main_window.cancel_requested.connect(self._cancel_download)
         self.main_window.folder_changed.connect(self._on_folder_changed)
+        self.main_window.cookies_changed.connect(self._on_cookies_changed)
         self.main_window.auto_clipboard_toggled.connect(self._set_auto_clipboard)
         self.main_window.minimized_to_tray.connect(self.tray.show_minimized_notice)
 
@@ -88,6 +91,10 @@ class AppController(QObject):
         self.config.download_dir = new_dir
         self.config.save()
 
+    def _on_cookies_changed(self, cookies_path: str) -> None:
+        self.config.cookies_file = cookies_path
+        self.config.save()
+
     def _on_clipboard_changed(self) -> None:
         if self._is_shutting_down or not self.config.auto_clipboard:
             return
@@ -104,30 +111,57 @@ class AppController(QObject):
             return
         self._last_clipboard_url = detected.url
 
-        # Do not interrupt an active popup download with a new link
+        # Do not interrupt an active download with a new link
         if self._download_worker is not None and self._download_worker.isRunning():
             return
 
-        self.popup.show_link(detected.url, detected.platform)
-        self._fetch_video_info(detected.url, detected.platform)
+        self.popup.show_link(
+            detected.url, detected.popup_label, is_photo=detected.is_photo
+        )
+        self._fetch_video_info(detected)
 
-    def _fetch_video_info(self, url: str, platform: str) -> None:
+    def _fetch_video_info(self, link: DetectedLink) -> None:
         if self._info_worker is not None:
             self._info_worker.cancel()
             if self._info_worker.isRunning():
                 self._info_worker.wait(500)
 
-        worker = VideoInfoWorker(url=url, platform=platform, parent=self)
+        worker = VideoInfoWorker(
+            link=link, cookies_file=self.config.cookies_file, parent=self
+        )
+        worker.link_resolved.connect(self._on_link_resolved)
         worker.info_ready.connect(self._on_info_ready)
         worker.info_failed.connect(self._on_info_failed)
         self._info_worker = worker
         worker.start()
 
+    def _on_link_resolved(self, old_url: str, resolved_link: DetectedLink) -> None:
+        if self._last_clipboard_url == old_url:
+            self._last_clipboard_url = resolved_link.url
+        self.popup.update_link(
+            old_url=old_url,
+            new_url=resolved_link.url,
+            platform=resolved_link.popup_label,
+            is_photo=resolved_link.is_photo,
+        )
+
     def _on_info_ready(self, url: str, title: str, _platform: str) -> None:
         self.popup.set_title(url, title)
 
     def _on_info_failed(self, url: str, _error: str) -> None:
-        self.popup.set_title(url, "Video YouTube / TikTok (sẵn sàng tải)")
+        detected = detect_video_url(url)
+        if detected is not None and detected.is_photo:
+            author = extract_tiktok_author_from_url(url)
+            fallback = (
+                f"@{author} • Bộ ảnh TikTok (sẵn sàng tải)"
+                if author
+                else "Bộ ảnh TikTok (sẵn sàng tải)"
+            )
+        elif detected is not None:
+            fallback = f"{detected.popup_label} (sẵn sàng tải)"
+        else:
+            fallback = "Liên kết hợp lệ (sẵn sàng tải)"
+        self.popup.set_title(url, fallback)
 
     def _start_download(self, raw_url: str, mode: str, source: str) -> None:
         if self._is_shutting_down:
@@ -143,7 +177,7 @@ class AppController(QObject):
 
         detected = detect_video_url(raw_url)
         if detected is None:
-            msg = "Vui lòng nhập link YouTube hoặc TikTok hợp lệ."
+            msg = "Vui lòng nhập link YouTube, TikTok (Video/Ảnh) hoặc Facebook hợp lệ."
             if source == "popup":
                 self.popup.set_error(msg)
             else:
@@ -155,22 +189,21 @@ class AppController(QObject):
             self.main_window.set_url_text(detected.url)
 
         self.main_window.set_downloading_state(
-            True, f"Đang chuẩn bị tải {mode.upper()}..."
+            True, f"Đang chuẩn bị tải ({detected.popup_label})..."
         )
         if source == "popup":
             self.popup.set_downloading(mode)
 
         worker = DownloadWorker(
-            url=detected.url,
+            link=detected,
             mode=mode,
             output_dir=self.config.download_dir,
             mp3_quality=self.config.mp3_quality,
+            cookies_file=self.config.cookies_file,
             parent=self,
         )
         worker.progress_changed.connect(self._on_download_progress)
-        worker.title_resolved.connect(
-            lambda title, u=detected.url: self.popup.set_title(u, title)
-        )
+        worker.title_resolved.connect(self._on_download_title_resolved)
         worker.finished_success.connect(self._on_download_success)
         worker.finished_error.connect(self._on_download_error)
         worker.finished_cancelled.connect(self._on_download_cancelled)
@@ -185,6 +218,12 @@ class AppController(QObject):
             if self._active_source == "popup":
                 self.popup.update_progress(0.0, "Đang hủy...", "")
 
+    def _on_download_title_resolved(self, url: str, title: str) -> None:
+        if self._active_source == "popup" and self.popup.isVisible():
+            self.popup.set_title(self.popup.current_url, title)
+        else:
+            self.popup.set_title(url, title)
+
     def _on_download_progress(
         self, percent: float, status_text: str, speed_text: str
     ) -> None:
@@ -192,17 +231,32 @@ class AppController(QObject):
         if self._active_source == "popup":
             self.popup.update_progress(percent, status_text, speed_text)
 
-    def _on_download_success(self, file_path: str, title: str, mode: str) -> None:
+    def _on_download_success(
+        self,
+        target_path: str,
+        title: str,
+        mode: str,
+        platform_badge: str,
+        item_count: int,
+    ) -> None:
         self._download_worker = None
         self.main_window.set_downloading_state(False)
         self.main_window.update_progress(100.0, "Hoàn tất!", "")
-        self.main_window.set_status_message(
-            f"Tải xong ({mode.upper()}): {title}", "#4ADE80"
+        if item_count > 0:
+            status_msg = f"Tải xong {item_count} ảnh ({platform_badge}): {title}"
+        else:
+            status_msg = f"Tải xong ({platform_badge} • {mode.upper()}): {title}"
+        self.main_window.set_status_message(status_msg, "#4ADE80")
+        self.main_window.add_history_entry(
+            target_path,
+            title,
+            mode,
+            platform=platform_badge,
+            item_count=item_count,
         )
-        self.main_window.add_history_entry(file_path, title, mode)
 
         if self._active_source == "popup":
-            self.popup.set_completed(file_path, title)
+            self.popup.set_completed(target_path, title, item_count=item_count)
         elif not self.main_window.isVisible():
             self.tray.show_message(APP_NAME, f"Đã tải xong: {title}")
 

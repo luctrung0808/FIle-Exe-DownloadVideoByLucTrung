@@ -78,6 +78,26 @@ QLabel#PlatformBadgeTikTok {
     border-radius: 9px;
 }
 
+QLabel#PlatformBadgeTikTokPhoto {
+    background-color: #2D1B2E;
+    border: 1px solid #EC4899;
+    color: #F9A8D4;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 10px;
+    border-radius: 9px;
+}
+
+QLabel#PlatformBadgeFacebook {
+    background-color: #1A2744;
+    border: 1px solid #3B82F6;
+    color: #93C5FD;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 10px;
+    border-radius: 9px;
+}
+
 QLabel#CountBadge {
     background-color: #262630;
     color: #D1D5DB;

@@ -68,6 +68,7 @@ class AppConfig:
         self.download_dir: str = get_default_download_dir()
         self.auto_clipboard: bool = True
         self.mp3_quality: str = DEFAULT_MP3_QUALITY
+        self.cookies_file: str = ""
         self.load()
 
     @property
@@ -103,6 +104,13 @@ class AppConfig:
         if isinstance(mp3_quality, str) and mp3_quality in {"192", "256", "320"}:
             self.mp3_quality = mp3_quality
 
+        cookies_file = data.get("cookies_file")
+        if isinstance(cookies_file, str) and cookies_file.strip():
+            candidate_cookie = cookies_file.strip()
+            self.cookies_file = candidate_cookie if os.path.isfile(candidate_cookie) else ""
+        else:
+            self.cookies_file = ""
+
     def save(self) -> None:
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
@@ -110,6 +118,7 @@ class AppConfig:
                 "download_dir": self.download_dir,
                 "auto_clipboard": self.auto_clipboard,
                 "mp3_quality": self.mp3_quality,
+                "cookies_file": self.cookies_file,
             }
             with self._path.open("w", encoding="utf-8") as fh:
                 json.dump(payload, fh, ensure_ascii=False, indent=2)
@@ -183,8 +192,13 @@ def open_folder(folder_path: str) -> None:
 
 
 def open_file(file_path: str) -> None:
-    """Open a downloaded file with the default system application."""
-    if not file_path or not os.path.isfile(file_path):
+    """Open a downloaded file (or album directory) with the default system handler."""
+    if not file_path:
+        return
+    if os.path.isdir(file_path):
+        open_folder(file_path)
+        return
+    if not os.path.isfile(file_path):
         return
     if sys.platform == "win32":
         os.startfile(os.path.normpath(file_path))
@@ -193,7 +207,11 @@ def open_file(file_path: str) -> None:
 
 
 def open_folder_select_file(file_path: str) -> None:
-    """Open Windows Explorer with the downloaded file selected."""
+    """Open Windows Explorer with the downloaded file selected (or open folder directly)."""
+    if file_path and os.path.isdir(file_path):
+        open_folder(file_path)
+        return
+
     if file_path and os.path.isfile(file_path):
         normalized = os.path.normpath(os.path.abspath(file_path))
         if sys.platform == "win32":
