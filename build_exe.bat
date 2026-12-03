@@ -59,6 +59,7 @@ python -m PyInstaller ^
     --noconsole ^
     --name "Download video by LucTrung" ^
     --icon "assets\app_icon.ico" ^
+    --version-file=version_info.txt ^
     --add-data "assets;assets" ^
     --add-binary "build\ffmpeg_stage\ffmpeg.exe;bin" ^
     --collect-submodules yt_dlp ^

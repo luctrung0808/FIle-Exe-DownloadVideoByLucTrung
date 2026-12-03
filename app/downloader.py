@@ -1,3 +1,9 @@
+# -*- coding: utf-8 -*-
+# Copyright (c) 2026 Lục Bảo Trung (luctrung0808 / LucTrung).
+# Licensed under the GNU General Public License v3.0 (GPL-3.0).
+# Project: Download video by LucTrung
+# Repository: https://github.com/luctrung0808/File-Exe-DownloadVideoByLucTrung
+
 """Background workers for metadata fetching and media downloading."""
 
 from __future__ import annotations

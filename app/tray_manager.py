@@ -1,3 +1,9 @@
+# -*- coding: utf-8 -*-
+# Copyright (c) 2026 Lục Bảo Trung (luctrung0808 / LucTrung).
+# Licensed under the GNU General Public License v3.0 (GPL-3.0).
+# Project: Download video by LucTrung
+# Repository: https://github.com/luctrung0808/File-Exe-DownloadVideoByLucTrung
+
 """System Tray icon and context menu manager."""
 
 from __future__ import annotations
@@ -86,7 +92,7 @@ class TrayManager(QObject):
         self._notified_tray_once = True
         self._tray.showMessage(
             APP_NAME,
-            "Ứng dụng đang chạy ngầm ở khay hệ thống và tự động bắt link YouTube/TikTok.",
+            "Ứng dụng đang chạy ngầm ở khay hệ thống và tự động bắt link YouTube, TikTok & Facebook.",
             QSystemTrayIcon.MessageIcon.Information,
             3000,
         )

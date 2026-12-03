@@ -1,7 +1,14 @@
+# -*- coding: utf-8 -*-
+# Copyright (c) 2026 Lục Bảo Trung (luctrung0808 / LucTrung).
+# Licensed under the GNU General Public License v3.0 (GPL-3.0).
+# Project: Download video by LucTrung
+# Repository: https://github.com/luctrung0808/File-Exe-DownloadVideoByLucTrung
+
 """Configuration, path resolution, Windows startup, and shell helpers."""
 
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import subprocess
@@ -9,7 +16,6 @@ import sys
 from pathlib import Path
 
 from app.constants import (
-    APP_NAME,
     CONFIG_DIR_NAME,
     DEFAULT_MP3_QUALITY,
     STARTUP_REG_NAME,
@@ -18,6 +24,19 @@ from app.constants import (
 
 if sys.platform == "win32":
     import winreg
+
+_DOWNLOADS_FOLDER_GUID_STR = "{374DE290-123F-4565-9164-39C4925E467B}"
+
+
+class _WindowsGUID(ctypes.Structure):
+    """Win32 GUID structure for SHGetKnownFolderPath."""
+
+    _fields_ = [
+        ("Data1", ctypes.c_uint32),
+        ("Data2", ctypes.c_uint16),
+        ("Data3", ctypes.c_uint16),
+        ("Data4", ctypes.c_ubyte * 8),
+    ]
 
 
 def get_project_root() -> Path:
@@ -35,22 +54,93 @@ def resource_path(relative_path: str) -> str:
 def _ensure_writable_dir(path: Path) -> bool:
     """Ensure directory exists and is writable."""
     try:
-        path.mkdir(parents=True, exist_ok=True)
+        os.makedirs(path, exist_ok=True)
         return os.access(path, os.W_OK)
     except OSError:
         return False
 
 
-def get_default_download_dir() -> str:
-    """Return D:\\Download if D:\\ is available and writable, else Downloads subfolder."""
-    if sys.platform == "win32" and os.path.isdir("D:\\"):
-        d_download = Path("D:\\Download")
-        if _ensure_writable_dir(d_download):
-            return str(d_download)
+def _query_windows_downloads_via_known_folder() -> str | None:
+    """Query Windows FOLDERID_Downloads via SHGetKnownFolderPath."""
+    if sys.platform != "win32":
+        return None
+    try:
+        folder_id = _WindowsGUID(
+            0x374DE290,
+            0x123F,
+            0x4565,
+            (ctypes.c_ubyte * 8)(0x91, 0x64, 0x39, 0xC4, 0x92, 0x5E, 0x46, 0x7B),
+        )
+        path_ptr = ctypes.c_wchar_p()
+        sh_get = ctypes.windll.shell32.SHGetKnownFolderPath
+        sh_get.argtypes = [
+            ctypes.POINTER(_WindowsGUID),
+            ctypes.c_uint32,
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_wchar_p),
+        ]
+        sh_get.restype = ctypes.c_long
 
-    fallback = Path.home() / "Downloads" / APP_NAME
-    _ensure_writable_dir(fallback)
-    return str(fallback)
+        hr = sh_get(ctypes.byref(folder_id), 0, None, ctypes.byref(path_ptr))
+        try:
+            if hr == 0 and path_ptr.value:
+                return os.path.normpath(path_ptr.value)
+        finally:
+            if path_ptr.value is not None:
+                co_free = ctypes.windll.ole32.CoTaskMemFree
+                co_free.argtypes = [ctypes.c_void_p]
+                co_free(path_ptr)
+    except Exception:
+        return None
+    return None
+
+
+def _query_windows_downloads_via_registry() -> str | None:
+    """Fallback query for Windows Downloads folder via HKCU Explorer Shell Folders."""
+    if sys.platform != "win32":
+        return None
+    reg_paths = (
+        r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders",
+        r"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders",
+    )
+    for reg_path in reg_paths:
+        try:
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER, reg_path, 0, winreg.KEY_READ
+            ) as key:
+                value, _ = winreg.QueryValueEx(key, _DOWNLOADS_FOLDER_GUID_STR)
+                if isinstance(value, str) and value.strip():
+                    expanded = os.path.expandvars(value.strip())
+                    if expanded and "%" not in expanded:
+                        return os.path.normpath(expanded)
+        except OSError:
+            continue
+    return None
+
+
+def get_default_download_dir() -> str:
+    """Return the current user's standard Windows Downloads directory."""
+    candidates: list[str] = []
+
+    if sys.platform == "win32":
+        known_folder = _query_windows_downloads_via_known_folder()
+        if known_folder:
+            candidates.append(known_folder)
+        reg_folder = _query_windows_downloads_via_registry()
+        if reg_folder and reg_folder not in candidates:
+            candidates.append(reg_folder)
+
+    fallback = os.path.normpath(os.path.join(os.path.expanduser("~"), "Downloads"))
+    if fallback not in candidates:
+        candidates.append(fallback)
+
+    for candidate in candidates:
+        target = Path(candidate)
+        if _ensure_writable_dir(target):
+            return os.path.normpath(str(target))
+
+    os.makedirs(fallback, exist_ok=True)
+    return fallback
 
 
 def get_config_path() -> Path:
@@ -91,7 +181,7 @@ class AppConfig:
         if isinstance(raw_dir, str) and raw_dir.strip():
             candidate = Path(raw_dir.strip())
             if _ensure_writable_dir(candidate):
-                self.download_dir = str(candidate)
+                self.download_dir = os.path.normpath(str(candidate))
             else:
                 self.download_dir = get_default_download_dir()
         else:
@@ -107,7 +197,9 @@ class AppConfig:
         cookies_file = data.get("cookies_file")
         if isinstance(cookies_file, str) and cookies_file.strip():
             candidate_cookie = cookies_file.strip()
-            self.cookies_file = candidate_cookie if os.path.isfile(candidate_cookie) else ""
+            self.cookies_file = (
+                candidate_cookie if os.path.isfile(candidate_cookie) else ""
+            )
         else:
             self.cookies_file = ""
 
