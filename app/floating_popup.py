@@ -71,11 +71,11 @@ class FloatingPopup(QWidget):
         self._card = QFrame()
         self._card.setObjectName("PopupCard")
 
-        shadow = QGraphicsDropShadowEffect(self._card)
-        shadow.setBlurRadius(22)
-        shadow.setOffset(0, 6)
-        shadow.setColor(QColor(0, 0, 0, 175))
-        self._card.setGraphicsEffect(shadow)
+        self._shadow = QGraphicsDropShadowEffect(self._card)
+        self._shadow.setBlurRadius(22)
+        self._shadow.setOffset(0, 6)
+        self._shadow.setColor(QColor(0, 0, 0, 175))
+        self._card.setGraphicsEffect(self._shadow)
 
         card_layout = QVBoxLayout(self._card)
         card_layout.setContentsMargins(14, 12, 14, 14)
@@ -105,11 +105,9 @@ class FloatingPopup(QWidget):
 
         # Content title
         self._title_label = QLabel("Đang đọc thông tin...")
+        self._title_label.setObjectName("PopupTitleLabel")
         self._title_label.setWordWrap(True)
         self._title_label.setMaximumHeight(44)
-        self._title_label.setStyleSheet(
-            "font-size: 13px; font-weight: 600; color: #F4F4F6;"
-        )
         card_layout.addWidget(self._title_label)
 
         # Body stacked widget: 0 = Ready, 1 = Downloading, 2 = Completed, 3 = Error
@@ -140,12 +138,8 @@ class FloatingPopup(QWidget):
         ready_outer.addLayout(ready_layout)
 
         self._photo_mp3_btn = QPushButton("Chỉ Tải Nhạc MP3")
+        self._photo_mp3_btn.setObjectName("SubtleActionButton")
         self._photo_mp3_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._photo_mp3_btn.setStyleSheet(
-            "QPushButton { background-color: #202028; border: 1px solid #30303C; "
-            "border-radius: 8px; color: #D1D5DB; font-size: 12px; padding: 5px 10px; }"
-            "QPushButton:hover { background-color: #2B2B36; color: #FFFFFF; }"
-        )
         self._photo_mp3_btn.clicked.connect(lambda: self._emit_download("mp3"))
         self._photo_mp3_btn.setVisible(False)
         ready_outer.addWidget(self._photo_mp3_btn)
@@ -184,9 +178,7 @@ class FloatingPopup(QWidget):
         done_layout.setSpacing(8)
 
         self._done_label = QLabel("Tải hoàn tất!")
-        self._done_label.setStyleSheet(
-            "font-size: 13px; font-weight: 600; color: #4ADE80;"
-        )
+        self._done_label.setObjectName("SuccessLabel")
         self._open_folder_btn = QPushButton("Mở thư mục")
         self._open_folder_btn.setObjectName("PrimaryButton")
         self._open_folder_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -205,8 +197,8 @@ class FloatingPopup(QWidget):
         error_layout.setSpacing(6)
 
         self._error_label = QLabel("Có lỗi xảy ra.")
+        self._error_label.setObjectName("ErrorLabel")
         self._error_label.setWordWrap(True)
-        self._error_label.setStyleSheet("font-size: 12px; color: #F87171;")
         error_layout.addWidget(self._error_label)
 
         retry_row = QHBoxLayout()
@@ -418,6 +410,11 @@ class FloatingPopup(QWidget):
         self._is_hovered = False
         self._restart_auto_hide_if_eligible()
         super().leaveEvent(event)
+
+    def set_effective_theme(self, effective_theme: str) -> None:
+        """Adjust popup drop shadow for Light/Dark contrast without hiding or interrupting."""
+        alpha = 70 if effective_theme == "light" else 175
+        self._shadow.setColor(QColor(0, 0, 0, alpha))
 
     @property
     def current_url(self) -> str:

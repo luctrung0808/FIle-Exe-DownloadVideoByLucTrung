@@ -11,11 +11,12 @@ from __future__ import annotations
 import os
 
 from PySide6.QtCore import QObject, Signal
-from PySide6.QtGui import QAction, QIcon
+from PySide6.QtGui import QAction, QActionGroup, QIcon
 from PySide6.QtWidgets import QMenu, QStyle, QSystemTrayIcon, QWidget
 
 from app.config import is_startup_enabled, resource_path, set_startup_enabled
 from app.constants import APP_NAME
+from app.theme_manager import DEFAULT_THEME, THEME_LABELS, VALID_THEMES, normalize_theme_mode
 
 
 class TrayManager(QObject):
@@ -23,10 +24,16 @@ class TrayManager(QObject):
 
     show_main_requested = Signal()
     auto_clipboard_toggled = Signal(bool)
+    theme_changed = Signal(str)
     open_folder_requested = Signal()
     quit_requested = Signal()
 
-    def __init__(self, auto_clipboard: bool, parent_widget: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        auto_clipboard: bool,
+        theme_mode: str = DEFAULT_THEME,
+        parent_widget: QWidget | None = None,
+    ) -> None:
         super().__init__(parent_widget)
         self._notified_tray_once = False
 
@@ -61,6 +68,19 @@ class TrayManager(QObject):
         self._startup_action.setChecked(is_startup_enabled())
         self._startup_action.toggled.connect(self._on_startup_toggled)
 
+        self._theme_menu = QMenu("Giao diện", self._menu)
+        self._theme_group = QActionGroup(self._theme_menu)
+        self._theme_group.setExclusive(True)
+        self._theme_actions: dict[str, QAction] = {}
+        for mode in VALID_THEMES:
+            act = QAction(THEME_LABELS[mode], self._theme_menu)
+            act.setCheckable(True)
+            act.triggered.connect(lambda _checked=False, m=mode: self.theme_changed.emit(m))
+            self._theme_group.addAction(act)
+            self._theme_menu.addAction(act)
+            self._theme_actions[mode] = act
+        self.set_theme_mode(theme_mode)
+
         self._quit_action = QAction("Thoát hoàn toàn", self._menu)
         self._quit_action.triggered.connect(self.quit_requested.emit)
 
@@ -69,6 +89,7 @@ class TrayManager(QObject):
         self._menu.addAction(self._clipboard_action)
         self._menu.addAction(self._folder_action)
         self._menu.addAction(self._startup_action)
+        self._menu.addMenu(self._theme_menu)
         self._menu.addSeparator()
         self._menu.addAction(self._quit_action)
 
@@ -85,6 +106,17 @@ class TrayManager(QObject):
         self._clipboard_action.blockSignals(True)
         self._clipboard_action.setChecked(enabled)
         self._clipboard_action.blockSignals(False)
+
+    def set_theme_mode(self, mode: str) -> None:
+        normalized = normalize_theme_mode(mode)
+        action = self._theme_actions.get(normalized)
+        if action is None:
+            return
+        for act in self._theme_actions.values():
+            act.blockSignals(True)
+        action.setChecked(True)
+        for act in self._theme_actions.values():
+            act.blockSignals(False)
 
     def show_minimized_notice(self) -> None:
         if self._notified_tray_once:

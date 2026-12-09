@@ -21,7 +21,6 @@ from app.config import resource_path
 from app.constants import APP_AUTHOR, APP_ID, APP_NAME, SINGLE_INSTANCE_KEY
 from app.controller import AppController
 from app.ffmpeg_helper import patch_subprocess_no_window
-from app.styles import DARK_STYLESHEET
 
 
 def _configure_stdio_for_noconsole() -> None:
@@ -90,7 +89,6 @@ def main() -> int:
     app.setApplicationDisplayName(APP_NAME)
     app.setOrganizationName(APP_AUTHOR)
     app.setQuitOnLastWindowClosed(False)
-    app.setStyleSheet(DARK_STYLESHEET)
 
     icon_path = resource_path("assets/app_icon.png")
     if os.path.isfile(icon_path):

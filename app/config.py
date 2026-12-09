@@ -21,6 +21,7 @@ from app.constants import (
     STARTUP_REG_NAME,
     STARTUP_REG_PATH,
 )
+from app.theme_manager import DEFAULT_THEME, normalize_theme_mode
 
 if sys.platform == "win32":
     import winreg
@@ -159,6 +160,7 @@ class AppConfig:
         self.auto_clipboard: bool = True
         self.mp3_quality: str = DEFAULT_MP3_QUALITY
         self.cookies_file: str = ""
+        self.theme: str = DEFAULT_THEME
         self.load()
 
     @property
@@ -203,6 +205,8 @@ class AppConfig:
         else:
             self.cookies_file = ""
 
+        self.theme = normalize_theme_mode(data.get("theme"))
+
     def save(self) -> None:
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
@@ -211,6 +215,7 @@ class AppConfig:
                 "auto_clipboard": self.auto_clipboard,
                 "mp3_quality": self.mp3_quality,
                 "cookies_file": self.cookies_file,
+                "theme": self.theme,
             }
             with self._path.open("w", encoding="utf-8") as fh:
                 json.dump(payload, fh, ensure_ascii=False, indent=2)

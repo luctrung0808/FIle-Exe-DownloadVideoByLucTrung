@@ -15,6 +15,7 @@ from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
+    QComboBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -32,34 +33,32 @@ from PySide6.QtWidgets import (
 
 from app.config import open_file, open_folder, open_folder_select_file, resource_path
 from app.constants import APP_AUTHOR, APP_NAME, AUTHOR_URL
+from app.theme_manager import DEFAULT_THEME, THEME_LABELS, VALID_THEMES, normalize_theme_mode
 from app.url_detector import detect_video_url
 
 
-def _platform_badge_style(platform: str) -> str:
+def _platform_badge_object_name(platform: str) -> str:
     lower = platform.lower()
     if "photo" in lower or "ảnh" in lower:
-        return (
-            "background-color: #2D1B2E; border: 1px solid #EC4899; "
-            "color: #F9A8D4; font-size: 11px; font-weight: 700; "
-            "padding: 3px 8px; border-radius: 6px;"
-        )
+        return "HistoryBadgeTikTokPhoto"
     if "facebook" in lower:
-        return (
-            "background-color: #1A2744; border: 1px solid #3B82F6; "
-            "color: #93C5FD; font-size: 11px; font-weight: 700; "
-            "padding: 3px 8px; border-radius: 6px;"
-        )
+        return "HistoryBadgeFacebook"
     if "tiktok" in lower:
-        return (
-            "background-color: #2B191D; border: 1px solid #E53935; "
-            "color: #FCA5A5; font-size: 11px; font-weight: 700; "
-            "padding: 3px 8px; border-radius: 6px;"
-        )
-    return (
-        "background-color: #E53935; color: #FFFFFF; "
-        "font-size: 11px; font-weight: 700; "
-        "padding: 3px 8px; border-radius: 6px;"
-    )
+        return "HistoryBadgeTikTok"
+    return "HistoryBadgeYouTube"
+
+
+def _status_level_from_color(color: str) -> str:
+    normalized = (color or "").strip().lower()
+    if normalized in ("#4ade80", "#15803d", "green"):
+        return "success"
+    if normalized in ("#fbbf24", "#b45309", "yellow", "orange"):
+        return "warning"
+    if normalized in ("#f87171", "#dc2626", "red"):
+        return "error"
+    if normalized in ("#f4f4f6", "#111827"):
+        return "active"
+    return "normal"
 
 
 class _HistoryRowWidget(QWidget):
@@ -83,24 +82,20 @@ class _HistoryRowWidget(QWidget):
         layout.setSpacing(10)
 
         platform_badge = QLabel(platform or "Video")
+        platform_badge.setObjectName(_platform_badge_object_name(platform))
         platform_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        platform_badge.setStyleSheet(_platform_badge_style(platform))
 
         detail_text = f"{item_count} ảnh" if item_count > 0 else mode.upper()
         detail_badge = QLabel(detail_text)
+        detail_badge.setObjectName("HistoryDetailBadge")
         detail_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        detail_badge.setStyleSheet(
-            "background-color: #262630; border: 1px solid #343442; "
-            "color: #D1D5DB; font-size: 11px; font-weight: 600; "
-            "padding: 3px 8px; border-radius: 6px;"
-        )
 
         text_col = QVBoxLayout()
         text_col.setContentsMargins(0, 0, 0, 0)
         text_col.setSpacing(2)
 
         title_lbl = QLabel(title or Path(file_path).name)
-        title_lbl.setStyleSheet("font-size: 13px; font-weight: 600; color: #F4F4F6;")
+        title_lbl.setObjectName("HistoryTitleLabel")
         title_lbl.setToolTip(file_path)
 
         sub_text = (
@@ -109,7 +104,7 @@ class _HistoryRowWidget(QWidget):
             else os.path.basename(file_path)
         )
         path_lbl = QLabel(sub_text)
-        path_lbl.setStyleSheet("font-size: 11px; color: #9CA3AF;")
+        path_lbl.setObjectName("HistoryPathLabel")
         path_lbl.setToolTip(file_path)
 
         text_col.addWidget(title_lbl)
@@ -147,6 +142,7 @@ class MainWindow(QMainWindow):
     cancel_requested = Signal()
     folder_changed = Signal(str)
     cookies_changed = Signal(str)
+    theme_changed = Signal(str)
     auto_clipboard_toggled = Signal(bool)
     minimized_to_tray = Signal()
 
@@ -155,6 +151,7 @@ class MainWindow(QMainWindow):
         download_dir: str,
         auto_clipboard: bool,
         cookies_file: str = "",
+        theme_mode: str = DEFAULT_THEME,
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -162,12 +159,13 @@ class MainWindow(QMainWindow):
         self._auto_clipboard = auto_clipboard
         self._download_dir = download_dir
         self._cookies_file = cookies_file
+        self._theme_mode = normalize_theme_mode(theme_mode)
         self._is_downloading = False
         self._input_is_photo = False
 
         self.setWindowTitle(APP_NAME)
-        self.resize(700, 660)
-        self.setMinimumSize(620, 580)
+        self.resize(700, 690)
+        self.setMinimumSize(620, 610)
 
         icon_path = resource_path("assets/app_icon.png")
         if os.path.isfile(icon_path):
@@ -177,6 +175,7 @@ class MainWindow(QMainWindow):
         self.set_download_dir(download_dir)
         self.set_cookies_file(cookies_file)
         self.set_auto_clipboard(auto_clipboard)
+        self.set_theme_mode(self._theme_mode)
 
     def _build_ui(self) -> None:
         central = QWidget()
@@ -370,6 +369,23 @@ class MainWindow(QMainWindow):
         cookies_row.addWidget(self._clear_cookies_btn)
         folder_layout.addLayout(cookies_row)
 
+        theme_row = QHBoxLayout()
+        theme_row.setSpacing(8)
+
+        theme_lbl = QLabel("Giao diện:")
+        theme_lbl.setObjectName("SectionLabel")
+
+        self._theme_combo = QComboBox()
+        self._theme_combo.setCursor(Qt.CursorShape.PointingHandCursor)
+        for key in VALID_THEMES:
+            self._theme_combo.addItem(THEME_LABELS[key], key)
+        self._theme_combo.currentIndexChanged.connect(self._on_theme_combo_changed)
+
+        theme_row.addWidget(theme_lbl)
+        theme_row.addWidget(self._theme_combo)
+        theme_row.addStretch(1)
+        folder_layout.addLayout(theme_row)
+
         root.addWidget(folder_card)
 
         # 4. Session History Card
@@ -404,13 +420,9 @@ class MainWindow(QMainWindow):
         footer_row.addStretch(1)
 
         self._footer_btn = QPushButton(f"by {APP_AUTHOR}")
+        self._footer_btn.setObjectName("FooterButton")
         self._footer_btn.setFlat(True)
         self._footer_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._footer_btn.setStyleSheet(
-            "QPushButton { background: transparent; border: none; color: #8E94A0; "
-            "font-size: 12px; font-weight: 500; padding: 2px 6px; }"
-            "QPushButton:hover { color: #EF4444; text-decoration: underline; }"
-        )
         self._footer_btn.setToolTip(AUTHOR_URL)
         self._footer_btn.clicked.connect(
             lambda: QDesktopServices.openUrl(QUrl(AUTHOR_URL))
@@ -430,6 +442,21 @@ class MainWindow(QMainWindow):
         else:
             self._primary_btn.setText("Tải Video MP4")
             self._secondary_btn.setText("Tải Nhạc MP3")
+
+    def _on_theme_combo_changed(self, index: int) -> None:
+        mode = self._theme_combo.itemData(index)
+        if isinstance(mode, str):
+            self._theme_mode = normalize_theme_mode(mode)
+            self.theme_changed.emit(self._theme_mode)
+
+    def set_theme_mode(self, mode: str) -> None:
+        normalized = normalize_theme_mode(mode)
+        self._theme_mode = normalized
+        idx = self._theme_combo.findData(normalized)
+        if idx >= 0:
+            self._theme_combo.blockSignals(True)
+            self._theme_combo.setCurrentIndex(idx)
+            self._theme_combo.blockSignals(False)
 
     def _on_toggle_clipboard_clicked(self) -> None:
         self.set_auto_clipboard(not self._auto_clipboard)
@@ -535,6 +562,11 @@ class MainWindow(QMainWindow):
         self._clipboard_pill.style().unpolish(self._clipboard_pill)
         self._clipboard_pill.style().polish(self._clipboard_pill)
 
+    def _apply_status_level(self, level: str) -> None:
+        self._status_label.setProperty("statusLevel", level)
+        self._status_label.style().unpolish(self._status_label)
+        self._status_label.style().polish(self._status_label)
+
     def set_downloading_state(self, active: bool, status_text: str = "") -> None:
         self._is_downloading = active
         self._primary_btn.setEnabled(not active)
@@ -542,7 +574,7 @@ class MainWindow(QMainWindow):
         self._cancel_btn.setVisible(active)
         if active:
             self._progress_bar.setValue(0)
-            self._status_label.setStyleSheet("font-size: 12px; color: #F4F4F6;")
+            self._apply_status_level("active")
             self._status_label.setText(status_text or "Đang kết nối máy chủ...")
         elif status_text:
             self._status_label.setText(status_text)
@@ -553,7 +585,7 @@ class MainWindow(QMainWindow):
         self._status_label.setText(text)
 
     def set_status_message(self, message: str, color: str = "#9CA3AF") -> None:
-        self._status_label.setStyleSheet(f"font-size: 12px; color: {color};")
+        self._apply_status_level(_status_level_from_color(color))
         self._status_label.setText(message)
 
     def add_history_entry(

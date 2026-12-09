@@ -16,6 +16,11 @@ from app.constants import APP_NAME
 from app.downloader import DownloadWorker, VideoInfoWorker
 from app.floating_popup import FloatingPopup
 from app.main_window import MainWindow
+from app.theme_manager import (
+    ThemeManager,
+    apply_windows_titlebar_theme,
+    normalize_theme_mode,
+)
 from app.tiktok_photo import extract_tiktok_author_from_url
 from app.tray_manager import TrayManager
 from app.url_detector import DetectedLink, detect_video_url
@@ -28,17 +33,22 @@ class AppController(QObject):
         super().__init__(parent)
         self.app = app
         self.config = AppConfig()
+        self.theme_manager = ThemeManager(app=self.app, parent=self)
+        effective_theme = self.theme_manager.apply_theme(self.config.theme)
 
         self.main_window = MainWindow(
             download_dir=self.config.download_dir,
             auto_clipboard=self.config.auto_clipboard,
             cookies_file=self.config.cookies_file,
+            theme_mode=self.config.theme,
         )
         self.popup = FloatingPopup()
         self.tray = TrayManager(
             auto_clipboard=self.config.auto_clipboard,
+            theme_mode=self.config.theme,
             parent_widget=self.main_window,
         )
+        self._on_theme_applied(self.config.theme, effective_theme)
 
         self._info_worker: VideoInfoWorker | None = None
         self._download_worker: DownloadWorker | None = None
@@ -64,6 +74,7 @@ class AppController(QObject):
         self.main_window.cancel_requested.connect(self._cancel_download)
         self.main_window.folder_changed.connect(self._on_folder_changed)
         self.main_window.cookies_changed.connect(self._on_cookies_changed)
+        self.main_window.theme_changed.connect(self._set_theme)
         self.main_window.auto_clipboard_toggled.connect(self._set_auto_clipboard)
         self.main_window.minimized_to_tray.connect(self.tray.show_minimized_notice)
 
@@ -77,15 +88,34 @@ class AppController(QObject):
         # System tray signals
         self.tray.show_main_requested.connect(self.show_main_window)
         self.tray.auto_clipboard_toggled.connect(self._set_auto_clipboard)
+        self.tray.theme_changed.connect(self._set_theme)
         self.tray.open_folder_requested.connect(
             lambda: open_folder(self.config.download_dir)
         )
         self.tray.quit_requested.connect(self.quit_application)
 
+        # Theme updates (including live OS colorSchemeChanged)
+        self.theme_manager.theme_applied.connect(self._on_theme_applied)
+
     def show_main_window(self) -> None:
         self.main_window.showNormal()
         self.main_window.raise_()
         self.main_window.activateWindow()
+        apply_windows_titlebar_theme(
+            self.main_window, self.theme_manager.effective_theme
+        )
+
+    def _set_theme(self, mode: str) -> None:
+        normalized = normalize_theme_mode(mode)
+        self.config.theme = normalized
+        self.config.save()
+        self.main_window.set_theme_mode(normalized)
+        self.tray.set_theme_mode(normalized)
+        self.theme_manager.apply_theme(normalized)
+
+    def _on_theme_applied(self, _mode: str, effective_theme: str) -> None:
+        self.popup.set_effective_theme(effective_theme)
+        apply_windows_titlebar_theme(self.main_window, effective_theme)
 
     def _set_auto_clipboard(self, enabled: bool) -> None:
         self.config.auto_clipboard = enabled
